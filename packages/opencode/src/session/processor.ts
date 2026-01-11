@@ -50,6 +50,7 @@ export namespace SessionProcessor {
           try {
             let currentText: MessageV2.TextPart | undefined
             let reasoningMap: Record<string, MessageV2.ReasoningPart> = {}
+            let sawToolCallInStep = false
             const stream = await LLM.stream(streamInput)
 
             for await (const value of stream.fullStream) {
@@ -101,6 +102,7 @@ export namespace SessionProcessor {
                   break
 
                 case "tool-input-start":
+                  sawToolCallInStep = true
                   const part = await Session.updatePart({
                     id: toolcalls[value.id]?.id ?? Identifier.ascending("part"),
                     messageID: input.assistantMessage.id,
@@ -118,12 +120,15 @@ export namespace SessionProcessor {
                   break
 
                 case "tool-input-delta":
+                  sawToolCallInStep = true
                   break
 
                 case "tool-input-end":
+                  sawToolCallInStep = true
                   break
 
                 case "tool-call": {
+                  sawToolCallInStep = true
                   const match = toolcalls[value.toolCallId]
                   if (match) {
                     const part = await Session.updatePart({
@@ -170,6 +175,7 @@ export namespace SessionProcessor {
                   break
                 }
                 case "tool-result": {
+                  sawToolCallInStep = true
                   const match = toolcalls[value.toolCallId]
                   if (match && match.state.status === "running") {
                     await Session.updatePart({
@@ -194,6 +200,7 @@ export namespace SessionProcessor {
                 }
 
                 case "tool-error": {
+                  sawToolCallInStep = true
                   const match = toolcalls[value.toolCallId]
                   if (match && match.state.status === "running") {
                     await Session.updatePart({
@@ -223,6 +230,7 @@ export namespace SessionProcessor {
                   throw value.error
 
                 case "start-step":
+                  sawToolCallInStep = false
                   snapshot = await Snapshot.track()
                   await Session.updatePart({
                     id: Identifier.ascending("part"),
@@ -239,12 +247,14 @@ export namespace SessionProcessor {
                     usage: value.usage,
                     metadata: value.providerMetadata,
                   })
-                  input.assistantMessage.finish = value.finishReason
+                  const finishReason =
+                    sawToolCallInStep && value.finishReason !== "tool-calls" ? "tool-calls" : value.finishReason
+                  input.assistantMessage.finish = finishReason
                   input.assistantMessage.cost += usage.cost
                   input.assistantMessage.tokens = usage.tokens
                   await Session.updatePart({
                     id: Identifier.ascending("part"),
-                    reason: value.finishReason,
+                    reason: finishReason,
                     snapshot: await Snapshot.track(),
                     messageID: input.assistantMessage.id,
                     sessionID: input.assistantMessage.sessionID,

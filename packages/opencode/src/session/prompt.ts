@@ -648,6 +648,13 @@ export namespace SessionPrompt {
   }) {
     using _ = log.time("resolveTools")
     const tools: Record<string, AITool> = {}
+    const nonEmptyToolOutput = (output: string, metadata: any) => {
+      if (output !== "") return output
+      if (metadata?.exit !== undefined) {
+        return `(no tool output; exit code: ${metadata.exit})`
+      }
+      return "(no tool output)"
+    }
 
     const context = (args: any, options: ToolCallOptions): Tool.Context => ({
       sessionID: input.session.id,
@@ -717,7 +724,7 @@ export namespace SessionPrompt {
         toModelOutput(result) {
           return {
             type: "text",
-            value: result.output,
+            value: nonEmptyToolOutput(result.output, result.metadata),
           }
         },
       })
@@ -792,7 +799,7 @@ export namespace SessionPrompt {
       item.toModelOutput = (result) => {
         return {
           type: "text",
-          value: result.output,
+          value: nonEmptyToolOutput(result.output, result.metadata),
         }
       }
       tools[key] = item

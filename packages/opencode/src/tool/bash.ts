@@ -244,6 +244,14 @@ export const BashTool = Tool.define("bash", async () => {
         output += "\n\n<bash_metadata>\n" + resultMetadata.join("\n") + "\n</bash_metadata>"
       }
 
+      if (output === "") {
+        const exitCode = proc.exitCode
+        output =
+          exitCode === undefined || exitCode === null
+            ? "(no tool output)"
+            : `(no tool output; exit code: ${exitCode})`
+      }
+
       return {
         title: params.description,
         metadata: {
